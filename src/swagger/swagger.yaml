@@ -1,0 +1,727 @@
+openapi: 3.0.0
+info:
+  title: Multi-Shop Debt Management API
+  description: |
+    Multi-shop debt management system with automated email reminders.
+    
+    Features:
+    - Shop registration and authentication (JWT)
+    - Customer management per shop
+    - Debt tracking with status (active, paid, overdue)
+    - Automated email reminders via Nodemailer (checks every hour for debts due within 1 hour)
+    - Automatic overdue debt updates
+    
+  version: 1.0.0
+  contact:
+    name: API Support
+    email: support@example.com
+
+servers:
+  - url: http://localhost:3000
+    description: Development server
+
+tags:
+  - name: Authentication
+    description: Authentication and user management
+  - name: Shops
+    description: Shop management operations
+  - name: Customers
+    description: Customer management operations
+  - name: Debts
+    description: Debt management operations
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      
+  schemas:
+    Error:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: false
+        message:
+          type: string
+          
+    Success:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          
+    Shop:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        owner:
+          type: string
+        phone:
+          type: string
+        email:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+          
+    User:
+      type: object
+      properties:
+        id:
+          type: integer
+        username:
+          type: string
+        email:
+          type: string
+        role:
+          type: string
+          
+    Customer:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        phone:
+          type: string
+        email:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+          
+    Debt:
+      type: object
+      properties:
+        id:
+          type: integer
+        customer_id:
+          type: integer
+        amount:
+          type: number
+          format: decimal
+        taken_at:
+          type: string
+          format: date
+        due_at:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum: [active, paid, overdue]
+        notes:
+          type: string
+          nullable: true
+        customer_name:
+          type: string
+        customer_phone:
+          type: string
+        customer_email:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+paths:
+  /health:
+    get:
+      summary: Health check endpoint
+      tags: []
+      responses:
+        '200':
+          description: Server is running
+          
+  /api/auth/register:
+    post:
+      summary: Register a new shop
+      tags: [Authentication]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+                - owner
+                - phone
+                - email
+                - smtp_app_password
+                - username
+                - password
+              properties:
+                name:
+                  type: string
+                  example: "Dokon Nomi"
+                owner:
+                  type: string
+                  example: "Ism Familiya"
+                phone:
+                  type: string
+                  example: "+998901234567"
+                email:
+                  type: string
+                  format: email
+                  example: "shop@example.com"
+                smtp_app_password:
+                  type: string
+                  description: Gmail App Password for sending emails
+                  example: "abcd efgh ijkl mnop"
+                username:
+                  type: string
+                  example: "shop_owner"
+                password:
+                  type: string
+                  format: password
+                  minLength: 6
+                  example: "password123"
+      responses:
+        '201':
+          description: Shop registered successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      token:
+                        type: string
+                      user:
+                        $ref: '#/components/schemas/User'
+                      shop:
+                        $ref: '#/components/schemas/Shop'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          
+  /api/auth/login:
+    post:
+      summary: Login to the system
+      tags: [Authentication]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - username
+                - password
+              properties:
+                username:
+                  type: string
+                  example: "shop_owner"
+                password:
+                  type: string
+                  format: password
+                  example: "password123"
+                shop_id:
+                  type: integer
+                  description: Optional shop ID for multi-shop users
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      token:
+                        type: string
+                      user:
+                        $ref: '#/components/schemas/User'
+                      shop:
+                        $ref: '#/components/schemas/Shop'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          
+  /api/auth/profile:
+    get:
+      summary: Get current user profile
+      tags: [Authentication]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Profile retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      shop:
+                        $ref: '#/components/schemas/Shop'
+                      user:
+                        $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          
+  /api/shops:
+    get:
+      summary: Get current shop information
+      tags: [Shops]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Shop information retrieved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/Shop'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+          
+    put:
+      summary: Update shop information
+      tags: [Shops]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                owner:
+                  type: string
+                phone:
+                  type: string
+                email:
+                  type: string
+                  format: email
+                smtp_app_password:
+                  type: string
+      responses:
+        '200':
+          description: Shop updated successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/Shop'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+          
+  /api/customers:
+    post:
+      summary: Create a new customer
+      tags: [Customers]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+                - phone
+              properties:
+                name:
+                  type: string
+                  example: "Mijoz Ismi"
+                phone:
+                  type: string
+                  example: "+998901234567"
+                email:
+                  type: string
+                  format: email
+                  example: "customer@example.com"
+      responses:
+        '201':
+          description: Customer created successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/Customer'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          
+    get:
+      summary: Get all customers for current shop
+      tags: [Customers]
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: page
+          schema:
+            type: integer
+            default: 1
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            default: 50
+        - in: query
+          name: search
+          schema:
+            type: string
+            description: Search by name, phone, or email
+      responses:
+        '200':
+          description: Customers retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Customer'
+                  pagination:
+                    type: object
+                    properties:
+                      page:
+                        type: integer
+                      limit:
+                        type: integer
+                      total:
+                        type: integer
+                      pages:
+                        type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          
+  /api/customers/{id}:
+    get:
+      summary: Get customer by ID
+      tags: [Customers]
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Customer retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/Customer'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+          
+    put:
+      summary: Update customer
+      tags: [Customers]
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                phone:
+                  type: string
+                email:
+                  type: string
+                  format: email
+      responses:
+        '200':
+          description: Customer updated successfully
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+          
+    delete:
+      summary: Delete customer
+      tags: [Customers]
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Customer deleted successfully
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+          
+  /api/debts:
+    post:
+      summary: Create or update debt (if customer has existing active debt, it will be updated)
+      tags: [Debts]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - customer_id
+                - amount
+                - taken_at
+                - due_at
+              properties:
+                customer_id:
+                  type: integer
+                amount:
+                  type: number
+                  format: decimal
+                  example: 150000.00
+                taken_at:
+                  type: string
+                  format: date
+                  example: "2024-01-15"
+                due_at:
+                  type: string
+                  format: date-time
+                  example: "2024-02-15T10:00:00Z"
+                notes:
+                  type: string
+      responses:
+        '201':
+          description: Debt created successfully
+        '200':
+          description: Debt updated successfully
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Customer not found
+          
+    get:
+      summary: Get all debts for current shop
+      tags: [Debts]
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: page
+          schema:
+            type: integer
+            default: 1
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            default: 50
+        - in: query
+          name: status
+          schema:
+            type: string
+            enum: [active, paid, overdue]
+        - in: query
+          name: customer_id
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Debts retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Debt'
+                  pagination:
+                    type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          
+  /api/debts/{id}:
+    get:
+      summary: Get debt by ID
+      tags: [Debts]
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Debt retrieved successfully
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+          
+    delete:
+      summary: Delete debt
+      tags: [Debts]
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Debt deleted successfully
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+          
+  /api/debts/{id}/status:
+    put:
+      summary: Update debt status
+      tags: [Debts]
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - status
+              properties:
+                status:
+                  type: string
+                  enum: [active, paid, overdue]
+      responses:
+        '200':
+          description: Debt status updated successfully
+        '400':
+          description: Invalid status
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+components:
+  responses:
+    BadRequest:
+      description: Bad request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+            
+    Unauthorized:
+      description: Unauthorized
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+            
+    NotFound:
+      description: Not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+            
+    Conflict:
+      description: Conflict (duplicate entry)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
